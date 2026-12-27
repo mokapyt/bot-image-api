@@ -2,6 +2,13 @@ import express from 'express';
 import path from 'path';
 import fs from 'fs';
 import { Resvg } from '@resvg/resvg-js';
+import {
+  renderThemeCardPng,
+  renderThemesCatalogPng,
+  getThemesMetadata,
+  UserCardRenderParams,
+} from './themes/index';
+import { renderRadarSvg, RadarRenderParams } from './themes/radar_card';
 
 // ==============================================================================
 // ==================== إعدادات الخط العربي والطباعة (Cairo Font) ====================
@@ -44,22 +51,7 @@ function cleanText(text: string): string {
 // ==============================================================================
 // ==================== واجهات البيانات (Interfaces) ============================
 // ==============================================================================
-export interface UserCardRenderParams {
-  userName: string;
-  groupName: string;
-  badgeTitle: string;
-  userCount: number;
-  totalGroupCount: number;
-  userRank: number;
-  totalMembers: number;
-  globalCount?: number;
-  level?: number;
-  currentXp?: number;
-  stepXp?: number;
-  primaryColor?: string;
-  secondaryColor?: string;
-  avatarBase64?: string | null;
-}
+export type { UserCardRenderParams };
 
 export interface PodiumRenderParams {
   groupName: string;
@@ -153,270 +145,27 @@ const SVG_ICONS = {
 };
 
 // ==============================================================================
-// ==================== رسم بطاقة المستخدم (VIP Gamer HUD Card) ==================
+// ==================== رسم بطاقة المستخدم عبر نظام الثيمات (themes/) ===========
 // ==============================================================================
 export function renderUserCardPng(params: UserCardRenderParams): Buffer {
-  const primaryColor = params.primaryColor || '#ff6a00';
-  const secondaryColor = params.secondaryColor || '#f59e0b';
-  const rawUser = params.userName || 'عضو';
-  const rawGroup = params.groupName || 'مجموعة';
-  const rawBadge = params.badgeTitle || 'صوت العقل والمنطق';
+  const loadedFonts = getLoadedFontFiles();
+  return renderThemeCardPng(params, {
+    fontFiles: loadedFonts.length > 0 ? loadedFonts : undefined,
+    defaultFontFamily: hasCairoFont ? 'Cairo' : undefined,
+  });
+}
 
-  const userName = escapeXml(cleanText(rawUser) || rawUser);
-  const groupName = escapeXml(cleanText(rawGroup) || rawGroup);
-  const badgeTitle = escapeXml(cleanText(rawBadge) || rawBadge);
-
-  const userCount = Number(params.userCount) || 0;
-  const totalGroupCount = Number(params.totalGroupCount) || 1;
-  const userRank = Number(params.userRank) || 1;
-  const totalMembers = Number(params.totalMembers) || 1;
-  const globalCount = Number(params.globalCount) || userCount;
-  const level = Number(params.level) || 1;
-  const currentXp = Number(params.currentXp) || 0;
-  const stepXp = Number(params.stepXp) || 75;
-
-  const pct = Math.min(100, Math.max(0.1, ((userCount / Math.max(1, totalGroupCount)) * 100))).toFixed(1);
-  const xpProgress = Math.min(100, Math.max(0, Math.round((currentXp / Math.max(1, stepXp)) * 100)));
-  const remXp = Math.max(0, stepXp - currentXp);
-  const nextLevel = level + 1;
-
-  // حساب أقواس الدائرة
-  const radius = 115;
-  const circumference = 2 * Math.PI * radius;
-  const strokeDashoffset = circumference - (circumference * (Number(pct) / 100));
-
-  const avatarImageTag = params.avatarBase64 ? `
-    <clipPath id="avatarClip">
-      <circle cx="55" cy="52" r="34" />
-    </clipPath>
-    <circle cx="55" cy="52" r="36" fill="${primaryColor}" stroke="#ffffff" stroke-width="2" />
-    <image href="${params.avatarBase64}" x="21" y="18" width="68" height="68" preserveAspectRatio="xMidYMid slice" clip-path="url(#avatarClip)" />
-  ` : `
-    <circle cx="55" cy="52" r="32" fill="url(#avatarGlowGrad)" stroke="${primaryColor}" stroke-width="2" />
-    <g transform="translate(55, 52)">
-      ${SVG_ICONS.lightning(primaryColor, 30)}
-    </g>
-  `;
-
-  const svg = `
-  <svg width="1150" height="580" viewBox="0 0 1150 580" xmlns="http://www.w3.org/2000/svg">
-    <defs>
-      <!-- Gradients -->
-      <linearGradient id="neonGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-        <stop offset="0%" stop-color="${primaryColor}" />
-        <stop offset="100%" stop-color="${secondaryColor}" />
-      </linearGradient>
-
-      <linearGradient id="cardBgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-        <stop offset="0%" stop-color="rgba(24, 18, 28, 0.85)" />
-        <stop offset="100%" stop-color="rgba(10, 8, 14, 0.95)" />
-      </linearGradient>
-
-      <linearGradient id="barGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-        <stop offset="0%" stop-color="${primaryColor}" />
-        <stop offset="100%" stop-color="${secondaryColor}" />
-      </linearGradient>
-
-      <linearGradient id="avatarGlowGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-        <stop offset="0%" stop-color="rgba(255, 106, 0, 0.3)" />
-        <stop offset="100%" stop-color="rgba(245, 158, 11, 0.1)" />
-      </linearGradient>
-
-      <!-- Glow Filters -->
-      <filter id="neonGlow" x="-20%" y="-20%" width="140%" height="140%">
-        <feGaussianBlur stdDeviation="6" result="blur" />
-        <feMerge>
-          <feMergeNode in="blur" />
-          <feMergeNode in="SourceGraphic" />
-        </feMerge>
-      </filter>
-
-      <filter id="softGlow" x="-10%" y="-10%" width="120%" height="120%">
-        <feGaussianBlur stdDeviation="3" result="blur" />
-        <feMerge>
-          <feMergeNode in="blur" />
-          <feMergeNode in="SourceGraphic" />
-        </feMerge>
-      </filter>
-
-      <!-- Grid Pattern -->
-      <pattern id="grid" width="30" height="30" patternUnits="userSpaceOnUse">
-        <path d="M 30 0 L 0 0 0 30" fill="none" stroke="rgba(255, 255, 255, 0.03)" stroke-width="1" />
-      </pattern>
-    </defs>
-
-    <!-- Background Base -->
-    <rect width="1150" height="580" fill="#080608" />
-    <rect width="1150" height="580" fill="url(#grid)" />
-
-    <!-- Ambient Glowing Orbs -->
-    <circle cx="250" cy="280" r="180" fill="${primaryColor}" fill-opacity="0.08" filter="url(#neonGlow)" />
-    <circle cx="950" cy="180" r="150" fill="${secondaryColor}" fill-opacity="0.06" filter="url(#neonGlow)" />
-
-    <!-- Tech Cyber HUD Corners -->
-    <path d="M 25 55 L 25 25 L 55 25" stroke="${primaryColor}" stroke-width="3" fill="none" />
-    <path d="M 1125 55 L 1125 25 L 1095 25" stroke="${secondaryColor}" stroke-width="3" fill="none" />
-    <path d="M 25 525 L 25 555 L 55 555" stroke="${secondaryColor}" stroke-width="3" fill="none" />
-    <path d="M 1125 525 L 1125 555 L 1095 555" stroke="${primaryColor}" stroke-width="3" fill="none" />
-
-    <!-- Top Navigation HUD Bar -->
-    <g transform="translate(575, 45)">
-      <rect x="-260" y="-18" width="520" height="36" rx="18" fill="rgba(0,0,0,0.6)" stroke="${primaryColor}" stroke-width="1.5" stroke-opacity="0.8" />
-      <g transform="translate(-180, -9)">${SVG_ICONS.lightning(primaryColor, 18)}</g>
-      <text text-anchor="middle" y="6" fill="#ffffff" font-family="Cairo" font-weight="900" font-size="16" letter-spacing="1">
-        VIP GAMER HUD • بطاقة التفاعل الشخصية
-      </text>
-      <g transform="translate(165, -9)">${SVG_ICONS.lightning(primaryColor, 18)}</g>
-    </g>
-
-    <!-- Left Side: Interactive Donut HUD Gauge -->
-    <g transform="translate(250, 290)">
-      <!-- Outer Decorative Tech Circles -->
-      <circle cx="0" cy="0" r="165" fill="none" stroke="rgba(255, 255, 255, 0.04)" stroke-width="1" />
-      <circle cx="0" cy="0" r="145" fill="none" stroke="${primaryColor}" stroke-width="1.5" stroke-dasharray="6 12" stroke-opacity="0.4" />
-      <circle cx="0" cy="0" r="130" fill="none" stroke="rgba(255, 255, 255, 0.06)" stroke-width="1" />
-
-      <!-- Donut Track -->
-      <circle cx="0" cy="0" r="${radius}" fill="none" stroke="rgba(255, 255, 255, 0.08)" stroke-width="22" />
-
-      <!-- Donut Active Neon Arc -->
-      <circle
-        cx="0"
-        cy="0"
-        r="${radius}"
-        fill="none"
-        stroke="url(#neonGrad)"
-        stroke-width="22"
-        stroke-dasharray="${circumference}"
-        stroke-dashoffset="${strokeDashoffset}"
-        stroke-linecap="round"
-        transform="rotate(-90)"
-        filter="url(#neonGlow)"
-      />
-
-      <!-- Donut Center Content -->
-      <circle cx="0" cy="0" r="82" fill="#0c0a09" stroke="rgba(255,255,255,0.08)" stroke-width="1.5" />
-      <circle cx="0" cy="0" r="76" fill="rgba(255,255,255,0.02)" />
-
-      <g transform="translate(0, -22)">${SVG_ICONS.lightning(primaryColor, 20)}</g>
-      <text text-anchor="middle" y="10" fill="#ffffff" font-family="Cairo" font-weight="900" font-size="28">
-        %${pct}
-      </text>
-      <text text-anchor="middle" y="32" fill="#94a3b8" font-family="Cairo" font-weight="700" font-size="11">
-        حصة التفاعل بالقروب
-      </text>
-      <text text-anchor="middle" y="52" fill="${primaryColor}" font-family="Cairo" font-weight="800" font-size="12">
-        LEVEL ${level}
-      </text>
-    </g>
-
-    <!-- Right Side Bento Cards -->
-    <g transform="translate(500, 95)">
-      <!-- Card 1: User Identity -->
-      <g transform="translate(0, 0)">
-        <rect width="590" height="105" rx="16" fill="url(#cardBgGrad)" stroke="${primaryColor}" stroke-width="1.5" stroke-opacity="0.6" />
-        <line x1="20" y1="0" x2="160" y2="0" stroke="${secondaryColor}" stroke-width="3" />
-        ${avatarImageTag}
-        
-        <g transform="translate(565, 30)">
-          <!-- Badge -->
-          <g transform="translate(0, -10)">
-            <text text-anchor="end" fill="${secondaryColor}" font-family="${EMOJI_FONT_STACK}" font-weight="800" font-size="14">
-              اللقب: ${badgeTitle}
-            </text>
-            <g transform="translate(14, -12)">${SVG_ICONS.mask(secondaryColor, 14)}</g>
-          </g>
-          <!-- Username -->
-          <text text-anchor="end" y="24" fill="#ffffff" font-family="${EMOJI_FONT_STACK}" font-weight="900" font-size="21">
-            ${userName}
-          </text>
-          <!-- Group Name -->
-          <g transform="translate(0, 44)">
-            <text text-anchor="end" fill="#94a3b8" font-family="${EMOJI_FONT_STACK}" font-weight="700" font-size="12">
-              ${groupName}
-            </text>
-            <g transform="translate(10, -10)">${SVG_ICONS.pin('#94a3b8', 12)}</g>
-          </g>
-        </g>
-      </g>
-
-      <!-- Card 2: XP Level Progress -->
-      <g transform="translate(0, 118)">
-        <rect width="590" height="96" rx="16" fill="url(#cardBgGrad)" stroke="rgba(255, 255, 255, 0.1)" stroke-width="1" />
-        <g transform="translate(565, 26)">
-          <text text-anchor="end" fill="#fed7aa" font-family="Cairo" font-weight="800" font-size="14">
-            المستوى: LEVEL ${level}
-          </text>
-          <g transform="translate(14, -12)">${SVG_ICONS.star('#f59e0b', 14)}</g>
-        </g>
-        <text x="25" y="28" text-anchor="start" fill="#94a3b8" font-family="Cairo" font-weight="700" font-size="12">
-          متبقي ${remXp} XP للمستوى ${nextLevel}
-        </text>
-
-        <!-- Bar Container -->
-        <g transform="translate(25, 48)">
-          <rect width="540" height="22" rx="11" fill="rgba(0,0,0,0.6)" stroke="rgba(255,255,255,0.08)" stroke-width="1" />
-          <rect width="${Math.max(16, (540 * xpProgress) / 100)}" height="22" rx="11" fill="url(#barGrad)" filter="url(#softGlow)" />
-          <text x="270" y="16" text-anchor="middle" fill="#ffffff" font-family="Cairo" font-weight="900" font-size="12">
-            ${xpProgress}% (${currentXp}/${stepXp} XP)
-          </text>
-        </g>
-      </g>
-
-      <!-- Card 3: Stats Grid (3 Columns) -->
-      <g transform="translate(0, 226)">
-        <rect width="590" height="190" rx="18" fill="url(#cardBgGrad)" stroke="${secondaryColor}" stroke-width="1.2" stroke-opacity="0.4" />
-        
-        <!-- Column 1: Group Messages -->
-        <g transform="translate(18, 18)">
-          <rect width="170" height="154" rx="14" fill="rgba(0,0,0,0.4)" stroke="rgba(255,255,255,0.06)" stroke-width="1" />
-          <g transform="translate(85, 30)">${SVG_ICONS.chat('#38bdf8', 24)}</g>
-          <text x="85" y="64" text-anchor="middle" fill="#94a3b8" font-family="Cairo" font-weight="700" font-size="12">رسائلك بالقروب</text>
-          <text x="85" y="104" text-anchor="middle" fill="#ffffff" font-family="Cairo" font-weight="900" font-size="24">${userCount.toLocaleString()}</text>
-          <text x="85" y="132" text-anchor="middle" fill="${primaryColor}" font-family="Cairo" font-weight="800" font-size="13">حصة: %${pct}</text>
-        </g>
-
-        <!-- Column 2: Rank -->
-        <g transform="translate(210, 18)">
-          <rect width="170" height="154" rx="14" fill="rgba(0,0,0,0.4)" stroke="rgba(255,255,255,0.06)" stroke-width="1" />
-          <g transform="translate(85, 30)">${SVG_ICONS.trophy('#f59e0b', 24)}</g>
-          <text x="85" y="64" text-anchor="middle" fill="#94a3b8" font-family="Cairo" font-weight="700" font-size="12">الترتيب العام</text>
-          <text x="85" y="104" text-anchor="middle" fill="#fef08a" font-family="Cairo" font-weight="900" font-size="24">#${userRank}</text>
-          <text x="85" y="132" text-anchor="middle" fill="#cbd5e1" font-family="Cairo" font-weight="700" font-size="12">من أصل ${totalMembers} عضو</text>
-        </g>
-
-        <!-- Column 3: Global Messages -->
-        <g transform="translate(402, 18)">
-          <rect width="170" height="154" rx="14" fill="rgba(0,0,0,0.4)" stroke="rgba(255,255,255,0.06)" stroke-width="1" />
-          <g transform="translate(85, 30)">${SVG_ICONS.globe('#a855f7', 24)}</g>
-          <text x="85" y="64" text-anchor="middle" fill="#94a3b8" font-family="Cairo" font-weight="700" font-size="12">التفاعل الشامل</text>
-          <text x="85" y="104" text-anchor="middle" fill="#38bdf8" font-family="Cairo" font-weight="900" font-size="24">${globalCount.toLocaleString()}</text>
-          <text x="85" y="132" text-anchor="middle" fill="#94a3b8" font-family="Cairo" font-weight="700" font-size="12">رسالة مسجلة</text>
-        </g>
-      </g>
-    </g>
-
-    <!-- Footer Branding -->
-    <g transform="translate(575, 555)">
-      <g transform="translate(-180, -9)">${SVG_ICONS.lightning(primaryColor, 14)}</g>
-      <text text-anchor="middle" fill="rgba(255, 255, 255, 0.4)" font-family="Cairo" font-weight="800" font-size="12" letter-spacing="1">
-        Activity Tracker Bot • نظام إحصائيات التفاعل الاحترافي
-      </text>
-      <g transform="translate(170, -9)">${SVG_ICONS.lightning(primaryColor, 14)}</g>
-    </g>
-  </svg>
-  `;
-
+export function renderRadarCardPng(params: RadarRenderParams): Buffer {
+  const svg = renderRadarSvg(params);
   const loadedFonts = getLoadedFontFiles();
   const resvg = new Resvg(svg, {
-    fitTo: { mode: 'width', value: 4000 }, // 4K Ultra-HD Crisp Output
+    fitTo: { mode: 'width', value: 2560 },
     font: {
       fontFiles: loadedFonts.length > 0 ? loadedFonts : undefined,
       defaultFontFamily: hasCairoFont ? 'Cairo' : undefined,
-      loadSystemFonts: true
-    }
+      loadSystemFonts: true,
+    },
   });
-
   return resvg.render().asPng();
 }
 
@@ -1498,10 +1247,36 @@ async function startServer() {
     });
   });
 
-  // مسار 1: توليد بطاقة المستخدم الفاخرة (VIP Gamer HUD Card)
+  // مسار قائمة الثيمات المتاحة ديناميكياً من مجلد themes/
+  app.get('/api/themes', (req, res) => {
+    res.json({
+      status: 'ok',
+      themes: getThemesMetadata(),
+    });
+  });
+
+  // مسار توليد صورة كتالوج الثيمات (مصغرات جميع الثيمات جنباً إلى جنب مع أرقامها وأسمائها)
+  app.post('/api/render/themes-catalog', async (req, res) => {
+    try {
+      const loadedFonts = getLoadedFontFiles();
+      const pngBuffer = await renderThemesCatalogPng(req.body || {}, {
+        fontFiles: loadedFonts.length > 0 ? loadedFonts : undefined,
+        defaultFontFamily: hasCairoFont ? 'Cairo' : undefined,
+      });
+      res.setHeader('Content-Type', 'image/png');
+      res.setHeader('Content-Length', pngBuffer.length);
+      res.setHeader('Cache-Control', 'no-store');
+      res.end(pngBuffer);
+    } catch (error) {
+      console.error('Error rendering themes catalog:', error);
+      res.status(500).json({ error: 'Failed to render themes catalog image', details: String(error) });
+    }
+  });
+
+  // مسار 1: توليد بطاقة المستخدم الفاخرة حسب الثيم المختار (themes/)
   app.post('/api/render/user-card', (req, res) => {
     try {
-      const pngBuffer = renderUserCardPng(req.body);
+      const pngBuffer = renderUserCardPng(req.body || {});
       res.setHeader('Content-Type', 'image/png');
       res.setHeader('Content-Length', pngBuffer.length);
       res.setHeader('Cache-Control', 'public, max-age=60');
@@ -1524,6 +1299,456 @@ async function startServer() {
       console.error('Error rendering podium card:', error);
       res.status(500).json({ error: 'Failed to render podium card image', details: String(error) });
     }
+  });
+
+  // مسار 2.5: توليد رسم الرادار السداسي عالي الدقة (مجاني بالكامل دون خدمة خارجية)
+  app.post('/api/render/radar', (req, res) => {
+    try {
+      const pngBuffer = renderRadarCardPng(req.body || {});
+      res.setHeader('Content-Type', 'image/png');
+      res.setHeader('Content-Length', pngBuffer.length);
+      res.setHeader('Cache-Control', 'no-store');
+      res.end(pngBuffer);
+    } catch (error) {
+      console.error('Error rendering radar chart:', error);
+      res.status(500).json({ error: 'Failed to render radar chart image', details: String(error) });
+    }
+  });
+
+  // ==================== مسارات المعاينة المباشرة بالمتصفح (GET) ====================
+  const safeHexQuery = (val: unknown, fallback: string): string => {
+    const s = String(val || '').trim();
+    return /^#[0-9a-fA-F]{6}$/.test(s) ? s : fallback;
+  };
+
+  const sampleDailyActivity = [
+    12, 24, 18, 35, 28, 40, 22, 16, 48, 55,
+    30, 44, 62, 51, 38, 70, 58, 42, 65, 80,
+    47, 53, 39, 68, 74, 46, 59, 82, 64, 71,
+  ];
+
+  const renderPreviewCatalogByCategory = async (
+    req: express.Request,
+    res: express.Response,
+    forcedCategory?: 'classic' | 'enhanced' | 'all'
+  ) => {
+    try {
+      const rawCat = String(forcedCategory || req.query.category || 'classic').trim().toLowerCase();
+      const category: 'classic' | 'enhanced' | 'all' =
+        rawCat === 'enhanced' ? 'enhanced' : rawCat === 'all' ? 'all' : 'classic';
+      const primaryColor = safeHexQuery(req.query.primary, '#38bdf8');
+      const secondaryColor = safeHexQuery(req.query.secondary, '#f59e0b');
+      const loadedFonts = getLoadedFontFiles();
+      const pngBuffer = await renderThemesCatalogPng(
+        {
+          category,
+          activeThemeId: category === 'enhanced' ? 'ocean_wave_player' : 'cyber_hud',
+          userName: 'أحمد القائد',
+          username: 'ahmed_dev',
+          groupName: 'مجتمع المطورين',
+          badgeTitle: 'عضو مميز',
+          userCount: 420,
+          totalGroupCount: 2200,
+          userRank: 3,
+          totalMembers: 48,
+          globalCount: 1850,
+          level: 6,
+          currentXp: 48,
+          stepXp: 75,
+          streakDays: 14,
+          bestStreak: 27,
+          dailyActivity: sampleDailyActivity,
+          primaryColor,
+          secondaryColor,
+        },
+        {
+          fontFiles: loadedFonts.length > 0 ? loadedFonts : undefined,
+          defaultFontFamily: hasCairoFont ? 'Cairo' : undefined,
+        }
+      );
+      res.setHeader('Content-Type', 'image/png');
+      res.setHeader('Content-Length', pngBuffer.length);
+      res.setHeader('Cache-Control', 'public, max-age=120');
+      res.end(pngBuffer);
+    } catch (error) {
+      console.error('Error rendering preview catalog:', error);
+      res.status(500).send('Failed to render catalog');
+    }
+  };
+
+  // صورة الكتالوج الكلاسيكي المجمّع (3×3) أو حسب ?category=classic|enhanced|all
+  app.get('/api/preview/catalog.png', async (req, res) => {
+    await renderPreviewCatalogByCategory(req, res);
+  });
+
+  // صورة كتالوج الثيمات المحسّنة (4×2 بخلفيات فوتوغرافية حقيقية)
+  app.get('/api/preview/catalog-enhanced.png', async (req, res) => {
+    await renderPreviewCatalogByCategory(req, res, 'enhanced');
+  });
+
+  // صورة أي ثيم منفرد بدقته الكاملة مباشرة كرابط GET
+  app.get('/api/preview/theme/:themeId.png', (req, res) => {
+    try {
+      const rawId = String(req.params.themeId || '').trim();
+      const themesList = getThemesMetadata();
+      const matched = themesList.find((t) => t.id === rawId || String(t.number) === rawId);
+      if (!matched) {
+        return res.status(404).send('Theme not found');
+      }
+      const primaryColor = safeHexQuery(req.query.primary, '#38bdf8');
+      const secondaryColor = safeHexQuery(req.query.secondary, '#f59e0b');
+      const pngBuffer = renderUserCardPng({
+        themeId: matched.id,
+        userName: 'أحمد القائد',
+        username: 'ahmed_dev',
+        groupName: 'مجتمع المطورين',
+        badgeTitle: 'عضو مميز',
+        userCount: 420,
+        totalGroupCount: 2200,
+        userRank: 3,
+        totalMembers: 48,
+        globalCount: 1850,
+        level: 6,
+        currentXp: 48,
+        stepXp: 75,
+        streakDays: 14,
+        bestStreak: 27,
+        dailyActivity: sampleDailyActivity,
+        primaryColor,
+        secondaryColor,
+      });
+      res.setHeader('Content-Type', 'image/png');
+      res.setHeader('Content-Length', pngBuffer.length);
+      res.setHeader('Cache-Control', 'public, max-age=120');
+      res.end(pngBuffer);
+    } catch (error) {
+      console.error('Error rendering preview theme:', error);
+      res.status(500).send('Failed to render theme');
+    }
+  });
+
+  // صورة الرادار الجديد مباشرة كرابط GET
+  app.get('/api/preview/radar.png', (req, res) => {
+    try {
+      const primaryColor = safeHexQuery(req.query.primary, '#38bdf8');
+      const secondaryColor = safeHexQuery(req.query.secondary, '#f59e0b');
+      const pngBuffer = renderRadarCardPng({
+        groupName: 'مجتمع المطورين العرب',
+        hourlyData: [34, 18, 6, 2, 1, 4, 15, 42, 68, 95, 88, 72, 54, 48, 60, 78, 92, 115, 142, 188, 215, 176, 134, 82],
+        primaryColor,
+        secondaryColor,
+        dateLabel: 'توزيع نشاط 24 ساعة',
+      });
+      res.setHeader('Content-Type', 'image/png');
+      res.setHeader('Content-Length', pngBuffer.length);
+      res.setHeader('Cache-Control', 'public, max-age=120');
+      res.end(pngBuffer);
+    } catch (error) {
+      console.error('Error rendering preview radar:', error);
+      res.status(500).send('Failed to render radar');
+    }
+  });
+
+  // رابط تحميل مجلد themes/ كاملاً بصيغة ZIP (يشمل جميع الثيمات والصور المحسّنة)
+  app.get('/api/download/themes.zip', (_req, res) => {
+    const candidates = [
+      path.join(process.cwd(), 'public', 'downloads', 'themes.zip'),
+      path.join(process.cwd(), 'dist', 'downloads', 'themes.zip'),
+    ];
+    const zipPath = candidates.find((p) => fs.existsSync(p));
+    if (!zipPath) {
+      return res.status(404).send('themes.zip not found');
+    }
+    res.download(zipPath, 'themes.zip');
+  });
+
+  // صفحة معرض الثيمات التفاعلية الكاملة (قسم المحسّنة + قسم الكلاسيكية + الرادار)
+  app.get('/themes-gallery', (req, res) => {
+    const primary = safeHexQuery(req.query.primary, '#38bdf8');
+    const secondary = safeHexQuery(req.query.secondary, '#f59e0b');
+    const qs = `?primary=${encodeURIComponent(primary)}&secondary=${encodeURIComponent(secondary)}`;
+    const themesList = getThemesMetadata();
+    const enhancedThemes = themesList.filter((t) => t.category === 'enhanced');
+    const classicThemes = themesList.filter((t) => t.category !== 'enhanced');
+
+    const buildCardsHtml = (list: typeof themesList, accentHex: string) =>
+      list
+        .map(
+          (t) => `
+      <article class="card">
+        <div class="card-head">
+          <div class="title-wrap">
+            <span class="num" style="background:${accentHex}">{ ${t.number} }</span>
+            <h2>${escapeXml(t.name)}</h2>
+          </div>
+          <div class="meta-badges">
+            ${t.category === 'enhanced' ? `<span class="tag-enhanced">محسّن</span>` : ''}
+            <span class="ratio">${escapeXml(t.aspectRatio)}</span>
+          </div>
+        </div>
+        <a class="img-wrap ${t.aspectRatio === '1:1' ? 'square' : 'wide'}" href="/api/preview/theme/${encodeURIComponent(t.id)}.png${qs}" target="_blank" rel="noopener">
+          <img loading="lazy" src="/api/preview/theme/${encodeURIComponent(t.id)}.png${qs}" alt="${escapeXml(t.name)}" />
+        </a>
+        <div class="card-foot">
+          <p>${escapeXml(t.description || '')}</p>
+          <a class="open-btn" href="/api/preview/theme/${encodeURIComponent(t.id)}.png${qs}" target="_blank" rel="noopener">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+            فتح بدقة كاملة
+          </a>
+        </div>
+      </article>`
+        )
+        .join('');
+
+    const enhancedCardsHtml = buildCardsHtml(enhancedThemes, primary);
+    const classicCardsHtml = buildCardsHtml(classicThemes, secondary);
+
+    const htmlPage = `<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>معرض ثيمات My Card - بطاقتي</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@500;700;900&display=swap" rel="stylesheet" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      font-family: 'Cairo', system-ui, sans-serif;
+      background: #070b14;
+      color: #f8fafc;
+      min-height: 100vh;
+      padding: 28px 18px 60px;
+    }
+    .wrap { max-width: 1360px; margin: 0 auto; }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      background: rgba(15, 23, 42, 0.88);
+      border: 1px solid rgba(255,255,255,0.09);
+      border-radius: 20px;
+      padding: 20px 24px;
+      margin-bottom: 18px;
+    }
+    header h1 { font-size: 24px; font-weight: 900; }
+    header p { font-size: 14px; color: #94a3b8; margin-top: 2px; }
+    .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+    .picker {
+      display: inline-flex; align-items: center; gap: 8px;
+      background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 12px; padding: 6px 12px; font-size: 13px; font-weight: 700;
+    }
+    .picker input[type="color"] { width: 28px; height: 28px; border: none; background: none; cursor: pointer; }
+    .apply-btn {
+      font-family: 'Cairo', sans-serif;
+      background: ${primary}; color: #051018; font-weight: 900; font-size: 13px;
+      border: none; border-radius: 12px; padding: 10px 18px; cursor: pointer;
+    }
+    .toolbar {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+      margin-bottom: 24px;
+    }
+    .nav-tabs { display: flex; flex-wrap: wrap; gap: 8px; }
+    .nav-tab {
+      text-decoration: none; color: #f8fafc; font-size: 13px; font-weight: 800;
+      display: inline-flex; align-items: center; gap: 7px;
+      background: rgba(15, 23, 42, 0.85); border: 1px solid rgba(255,255,255,0.13);
+      border-radius: 12px; padding: 9px 14px;
+    }
+    .nav-tab.enhanced { border-color: ${primary}88; background: ${primary}18; }
+    .nav-tab:hover { border-color: ${primary}; }
+    .presets { display: flex; flex-wrap: wrap; gap: 8px; }
+    .preset {
+      text-decoration: none; color: #e2e8f0; font-size: 12px; font-weight: 700;
+      display: inline-flex; align-items: center; gap: 6px;
+      background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 999px; padding: 6px 12px;
+    }
+    .swatch { width: 11px; height: 11px; border-radius: 50%; display: inline-block; }
+    .section-block {
+      margin-top: 34px;
+      padding-top: 22px;
+      border-top: 1px solid rgba(255,255,255,0.08);
+    }
+    .section-block:first-of-type { margin-top: 10px; padding-top: 0; border-top: none; }
+    .section-head {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+      margin-bottom: 14px;
+    }
+    .section-title { font-size: 20px; font-weight: 900; display: flex; align-items: center; gap: 9px; }
+    .section-sub { font-size: 13px; color: #94a3b8; font-weight: 600; }
+    .hero-box {
+      background: rgba(15, 23, 42, 0.82);
+      border: 1px solid rgba(255,255,255,0.09);
+      border-radius: 18px; padding: 14px; margin-bottom: 20px;
+    }
+    .hero-box img { width: 100%; height: auto; border-radius: 12px; display: block; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(380px, 1fr));
+      gap: 20px;
+    }
+    .card {
+      background: rgba(15, 23, 42, 0.86);
+      border: 1px solid rgba(255,255,255,0.09);
+      border-radius: 18px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    .card-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 14px 16px; border-bottom: 1px solid rgba(255,255,255,0.07);
+    }
+    .title-wrap { display: flex; align-items: center; gap: 10px; }
+    .num {
+      font-weight: 900; font-size: 13px; color: #051018;
+      background: ${primary}; border-radius: 8px; padding: 2px 9px; direction: ltr;
+    }
+    .card-head h2 { font-size: 17px; font-weight: 900; }
+    .meta-badges { display: inline-flex; align-items: center; gap: 6px; }
+    .tag-enhanced {
+      font-size: 11px; font-weight: 800; color: ${primary};
+      background: ${primary}1f; border: 1px solid ${primary}55;
+      border-radius: 7px; padding: 2px 7px;
+    }
+    .ratio {
+      font-size: 12px; font-weight: 700; color: #cbd5e1; direction: ltr;
+      background: rgba(255,255,255,0.07); border-radius: 8px; padding: 2px 8px;
+    }
+    .img-wrap {
+      display: flex; align-items: center; justify-content: center;
+      background: #05080f; padding: 12px; min-height: 235px;
+    }
+    .img-wrap img { max-width: 100%; max-height: 360px; width: auto; height: auto; border-radius: 10px; display: block; }
+    .card-foot {
+      padding: 12px 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      border-top: 1px solid rgba(255,255,255,0.06); margin-top: auto;
+    }
+    .card-foot p { font-size: 12px; color: #94a3b8; line-height: 1.5; }
+    .open-btn {
+      flex-shrink: 0; text-decoration: none; color: #e2e8f0; font-size: 12px; font-weight: 700;
+      display: inline-flex; align-items: center; gap: 5px;
+      background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 10px; padding: 6px 10px;
+    }
+    .open-btn:hover { background: rgba(255,255,255,0.14); }
+    footer { text-align: center; margin-top: 42px; color: rgba(255,255,255,0.5); font-size: 13px; font-weight: 700; letter-spacing: 1px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>معرض ثيمات My Card - بطاقتي (${themesList.length} ثيماً)</h1>
+        <p>${enhancedThemes.length} ثيمات محسّنة بخلفيات فوتوغرافية حقيقية + ${classicThemes.length} ثيمات كلاسيكية بمقاسي 16:9 و 1:1</p>
+      </div>
+      <form class="controls" method="GET" action="/themes-gallery">
+        <label class="picker">
+          <span>اللون الأول</span>
+          <input type="color" name="primary" value="${primary}" />
+        </label>
+        <label class="picker">
+          <span>اللون الثاني</span>
+          <input type="color" name="secondary" value="${secondary}" />
+        </label>
+        <button class="apply-btn" type="submit">تطبيق الألوان</button>
+      </form>
+    </header>
+
+    <div class="toolbar">
+      <nav class="nav-tabs" aria-label="أقسام المعرض">
+        <a class="nav-tab enhanced" href="#enhanced">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="${primary}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+          الثيمات المحسّنة (${enhancedThemes.length})
+        </a>
+        <a class="nav-tab" href="#classic">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="${secondary}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+          الثيمات الكلاسيكية (${classicThemes.length})
+        </a>
+        <a class="nav-tab" href="#radar">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><line x1="12" y1="12" x2="18.5" y2="6.5"/></svg>
+          الرادار الجديد
+        </a>
+      </nav>
+
+      <div class="presets">
+        <a class="preset" href="/themes-gallery?primary=%2338bdf8&secondary=%23f59e0b"><span class="swatch" style="background:#38bdf8"></span><span class="swatch" style="background:#f59e0b"></span> سماوي + ذهبي</a>
+        <a class="preset" href="/themes-gallery?primary=%23a855f7&secondary=%23ec4899"><span class="swatch" style="background:#a855f7"></span><span class="swatch" style="background:#ec4899"></span> بنفسجي + وردي</a>
+        <a class="preset" href="/themes-gallery?primary=%2310b981&secondary=%2306b6d4"><span class="swatch" style="background:#10b981"></span><span class="swatch" style="background:#06b6d4"></span> زمردي + فيروزي</a>
+        <a class="preset" href="/themes-gallery?primary=%23f43f5e&secondary=%23fb923c"><span class="swatch" style="background:#f43f5e"></span><span class="swatch" style="background:#fb923c"></span> قرمزي + برتقالي</a>
+      </div>
+    </div>
+
+    <div class="section-block" id="enhanced">
+      <div class="section-head">
+        <div>
+          <div class="section-title">
+            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="${primary}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+            قسم الثيمات المحسّنة — خلفيات فوتوغرافية حقيقية (${enhancedThemes.length} ثيمات)
+          </div>
+          <p class="section-sub">ملاعب كرة قدم شفافة بنمط iOS 26، طبيعة، صحراء، جبال، غابة مطيرة، شفق قطبي، رخام فاخر، أخدود الغروب وزجاج نيون ممطر</p>
+        </div>
+        <a class="open-btn" href="/api/preview/catalog-enhanced.png${qs}" target="_blank" rel="noopener">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+          فتح كتالوج المحسّنة
+        </a>
+      </div>
+      <div class="hero-box">
+        <a href="/api/preview/catalog-enhanced.png${qs}" target="_blank" rel="noopener">
+          <img src="/api/preview/catalog-enhanced.png${qs}" alt="كتالوج الثيمات المحسّنة" />
+        </a>
+      </div>
+      <section class="grid">${enhancedCardsHtml}</section>
+    </div>
+
+    <div class="section-block" id="classic">
+      <div class="section-head">
+        <div>
+          <div class="section-title">
+            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="${secondary}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+            قسم الثيمات الكلاسيكية (${classicThemes.length} ثيماً)
+          </div>
+          <p class="section-sub">تشمل أندرويد ماتيريال، أركيد التسعينات، iOS 26 الزجاج السائل وباقي التصاميم المتجهية بمقاسي 16:9 و 1:1</p>
+        </div>
+        <a class="open-btn" href="/api/preview/catalog.png${qs}" target="_blank" rel="noopener">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+          فتح كتالوج الكلاسيكية
+        </a>
+      </div>
+      <div class="hero-box">
+        <a href="/api/preview/catalog.png${qs}" target="_blank" rel="noopener">
+          <img loading="lazy" src="/api/preview/catalog.png${qs}" alt="كتالوج الثيمات الكلاسيكية" />
+        </a>
+      </div>
+      <section class="grid">${classicCardsHtml}</section>
+    </div>
+
+    <div class="section-block" id="radar">
+      <div class="section-head">
+        <div class="section-title">
+          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="${secondary}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><line x1="12" y1="12" x2="18.5" y2="6.5"/></svg>
+          معاينة الرسم العنكبوتي (Radar) الجديد
+        </div>
+      </div>
+      <div class="hero-box">
+        <a href="/api/preview/radar.png${qs}" target="_blank" rel="noopener">
+          <img loading="lazy" src="/api/preview/radar.png${qs}" alt="رادار النشاط اليومي" />
+        </a>
+      </div>
+    </div>
+
+    <footer>Activity Tracker bot</footer>
+  </div>
+</body>
+</html>`;
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.send(htmlPage);
   });
 
   // مسار 3: بيانات لوحة تحكم المجموعة المباشرة
