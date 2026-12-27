@@ -1,12 +1,18 @@
 {
   "name": "bot-image-api",
   "version": "1.0.0",
-  "main": "server.js",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.0.0"
+  },
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.ts"
   },
   "dependencies": {
-    "express": "^4.19.2",
-    "@resvg/resvg-js": "^2.6.2"
+    "@resvg/resvg-js": "^2.6.2",
+    "express": "^5.2.1",
+    "sharp": "^0.35.4"
   }
 }
