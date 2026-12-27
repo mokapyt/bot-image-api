@@ -1471,6 +1471,15 @@ async function startServer() {
     res.download(serverPath, 'server.ts');
   });
 
+  // رابط تحميل package.json جاهز لمستودع bot-image-api على Render
+  app.get('/api/download/package.json', (_req, res) => {
+    const pkgPath = path.join(process.cwd(), 'public', 'downloads', 'bot-image-api-package.json');
+    if (!fs.existsSync(pkgPath)) {
+      return res.status(404).send('package.json not found');
+    }
+    res.download(pkgPath, 'package.json');
+  });
+
   // صفحة معرض الثيمات التفاعلية الكاملة (قسم المحسّنة + قسم الكلاسيكية + الرادار)
   app.get('/themes-gallery', (req, res) => {
     const primary = safeHexQuery(req.query.primary, '#38bdf8');
