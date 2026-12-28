@@ -1255,17 +1255,46 @@ async function startServer() {
     });
   });
 
+  const catalogRenderCache = new Map<string, Buffer>();
+  const setBoundedCatalogCache = (key: string, buf: Buffer) => {
+    if (catalogRenderCache.size >= 12) {
+      const oldestKey = catalogRenderCache.keys().next().value;
+      if (oldestKey) catalogRenderCache.delete(oldestKey);
+    }
+    catalogRenderCache.set(key, buf);
+  };
+
   // مسار توليد صورة كتالوج الثيمات (مصغرات جميع الثيمات جنباً إلى جنب مع أرقامها وأسمائها)
   app.post('/api/render/themes-catalog', async (req, res) => {
     try {
+      const body = req.body || {};
+      const isCacheableShared =
+        !body.avatarBase64 &&
+        !body.activeThemeId &&
+        (!Array.isArray(body.dailyActivity) || body.dailyActivity.length === 0);
+      const cacheKey = isCacheableShared
+        ? `post:${body.category || 'all'}:${body.primaryColor || '#38bdf8'}:${body.secondaryColor || '#f59e0b'}:${body.userName || ''}:${body.groupName || ''}`
+        : '';
+
+      if (cacheKey && catalogRenderCache.has(cacheKey)) {
+        const cached = catalogRenderCache.get(cacheKey)!;
+        res.setHeader('Content-Type', 'image/png');
+        res.setHeader('Content-Length', cached.length);
+        res.setHeader('Cache-Control', 'public, max-age=300');
+        return res.end(cached);
+      }
+
       const loadedFonts = getLoadedFontFiles();
-      const pngBuffer = await renderThemesCatalogPng(req.body || {}, {
+      const pngBuffer = await renderThemesCatalogPng(body, {
         fontFiles: loadedFonts.length > 0 ? loadedFonts : undefined,
         defaultFontFamily: hasCairoFont ? 'Cairo' : undefined,
       });
+      if (cacheKey) {
+        setBoundedCatalogCache(cacheKey, pngBuffer);
+      }
       res.setHeader('Content-Type', 'image/png');
       res.setHeader('Content-Length', pngBuffer.length);
-      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('Cache-Control', isCacheableShared ? 'public, max-age=300' : 'no-store');
       res.end(pngBuffer);
     } catch (error) {
       console.error('Error rendering themes catalog:', error);
@@ -1338,6 +1367,14 @@ async function startServer() {
         rawCat === 'enhanced' ? 'enhanced' : rawCat === 'all' ? 'all' : 'classic';
       const primaryColor = safeHexQuery(req.query.primary, '#38bdf8');
       const secondaryColor = safeHexQuery(req.query.secondary, '#f59e0b');
+      const previewCacheKey = `get:${category}:${primaryColor}:${secondaryColor}`;
+      const cachedPreview = catalogRenderCache.get(previewCacheKey);
+      if (cachedPreview) {
+        res.setHeader('Content-Type', 'image/png');
+        res.setHeader('Content-Length', cachedPreview.length);
+        res.setHeader('Cache-Control', 'public, max-age=300');
+        return res.end(cachedPreview);
+      }
       const loadedFonts = getLoadedFontFiles();
       const pngBuffer = await renderThemesCatalogPng(
         {
@@ -1366,9 +1403,10 @@ async function startServer() {
           defaultFontFamily: hasCairoFont ? 'Cairo' : undefined,
         }
       );
+      setBoundedCatalogCache(previewCacheKey, pngBuffer);
       res.setHeader('Content-Type', 'image/png');
       res.setHeader('Content-Length', pngBuffer.length);
-      res.setHeader('Cache-Control', 'public, max-age=120');
+      res.setHeader('Cache-Control', 'public, max-age=300');
       res.end(pngBuffer);
     } catch (error) {
       console.error('Error rendering preview catalog:', error);
@@ -1471,6 +1509,15 @@ async function startServer() {
     res.download(serverPath, 'server.ts');
   });
 
+  // رابط تحميل server.ts داخل ملف ZIP منفرد
+  app.get('/api/download/server.zip', (_req, res) => {
+    const zipPath = path.join(process.cwd(), 'public', 'downloads', 'server.zip');
+    if (!fs.existsSync(zipPath)) {
+      return res.status(404).send('server.zip not found');
+    }
+    res.download(zipPath, 'server.zip');
+  });
+
   // رابط تحميل package.json جاهز لمستودع bot-image-api على Render
   app.get('/api/download/package.json', (_req, res) => {
     const pkgPath = path.join(process.cwd(), 'public', 'downloads', 'bot-image-api-package.json');
@@ -1478,6 +1525,15 @@ async function startServer() {
       return res.status(404).send('package.json not found');
     }
     res.download(pkgPath, 'package.json');
+  });
+
+  // رابط تحميل ملفات البوت المحدّثة (main.py و graphs.py و scheduler.py) بصيغة ZIP
+  app.get('/api/download/bot-updates.zip', (_req, res) => {
+    const zipPath = path.join(process.cwd(), 'public', 'downloads', 'bot-updates.zip');
+    if (!fs.existsSync(zipPath)) {
+      return res.status(404).send('bot-updates.zip not found');
+    }
+    res.download(zipPath, 'bot-updates.zip');
   });
 
   // صفحة معرض الثيمات التفاعلية الكاملة (قسم المحسّنة + قسم الكلاسيكية + الرادار)
