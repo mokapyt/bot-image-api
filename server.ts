@@ -9,6 +9,12 @@ import {
   type UserCardRenderParams,
 } from './themes/index.ts';
 import { renderRadarSvg, type RadarRenderParams } from './themes/radar_card.ts';
+import {
+  renderTrophyCabinetPng,
+  renderSingleTrophyPng,
+  TROPHY_DEFINITIONS,
+  type TrophyCabinetEntry,
+} from './themes/trophies.ts';
 
 // ==============================================================================
 // ==================== إعدادات الخط العربي والطباعة (Cairo Font) ====================
@@ -1344,6 +1350,77 @@ async function startServer() {
     }
   });
 
+  // مسار 2.6: توليد صورة صالة معرض البطولات السينمائية (Cinematic Trophy Shelf)
+  app.post('/api/render/trophies-card', (req, res) => {
+    try {
+      const loadedFonts = getLoadedFontFiles();
+      const pngBuffer = renderTrophyCabinetPng(req.body || {}, {
+        fontFiles: loadedFonts.length > 0 ? loadedFonts : undefined,
+        defaultFontFamily: hasCairoFont ? 'Cairo' : undefined,
+      });
+      res.setHeader('Content-Type', 'image/png');
+      res.setHeader('Content-Length', pngBuffer.length);
+      res.setHeader('Cache-Control', 'no-store');
+      res.end(pngBuffer);
+    } catch (error) {
+      console.error('Error rendering trophies card:', error);
+      res.status(500).json({ error: 'Failed to render trophies card image', details: String(error) });
+    }
+  });
+
+  // كاش الذاكرة للبوسترات الـ 14 الثابتة لتسريع التحميل المسبق فور تشغيل البوت
+  const singleTrophyPosterCache = new Map<string, Buffer>();
+
+  // مسار 2.7: توليد بوستر اللقب الفردي 1:1 (1080×1080) لإعلان الفوز بالجروب والخاص
+  app.post('/api/render/trophy-poster', (req, res) => {
+    try {
+      const body = req.body || {};
+      const tType = String(body.type || 'monthly_champion').trim();
+      const locked = Boolean(body.locked);
+      const hasMeta = Boolean(body.userName || body.groupName || body.periodKey || body.extra);
+      const cacheKey = `${tType}:${locked ? '1' : '0'}`;
+
+      if (!hasMeta) {
+        const cached = singleTrophyPosterCache.get(cacheKey);
+        if (cached) {
+          res.setHeader('Content-Type', 'image/png');
+          res.setHeader('Content-Length', cached.length);
+          res.setHeader('Cache-Control', 'public, max-age=86400');
+          return res.end(cached);
+        }
+      }
+
+      const loadedFonts = getLoadedFontFiles();
+      const pngBuffer = renderSingleTrophyPng(
+        tType,
+        {
+          fontFiles: loadedFonts.length > 0 ? loadedFonts : undefined,
+          defaultFontFamily: hasCairoFont ? 'Cairo' : undefined,
+        },
+        locked,
+        {
+          userName: body.userName ? String(body.userName) : undefined,
+          groupName: body.groupName ? String(body.groupName) : undefined,
+          periodKey: body.periodKey ? String(body.periodKey) : undefined,
+          extra: body.extra ? String(body.extra) : undefined,
+          count: typeof body.count === 'number' ? body.count : undefined,
+        }
+      );
+
+      if (!hasMeta && singleTrophyPosterCache.size < 40) {
+        singleTrophyPosterCache.set(cacheKey, pngBuffer);
+      }
+
+      res.setHeader('Content-Type', 'image/png');
+      res.setHeader('Content-Length', pngBuffer.length);
+      res.setHeader('Cache-Control', hasMeta ? 'no-store' : 'public, max-age=86400');
+      res.end(pngBuffer);
+    } catch (error) {
+      console.error('Error rendering trophy poster:', error);
+      res.status(500).json({ error: 'Failed to render trophy poster image', details: String(error) });
+    }
+  });
+
   // ==================== مسارات المعاينة المباشرة بالمتصفح (GET) ====================
   const safeHexQuery = (val: unknown, fallback: string): string => {
     const s = String(val || '').trim();
@@ -1485,6 +1562,245 @@ async function startServer() {
       console.error('Error rendering preview radar:', error);
       res.status(500).send('Failed to render radar');
     }
+  });
+
+  // صورة معاينة صالة معرض البطولات السينمائية (يدعم ?page=1|2|3)
+  app.get('/api/preview/trophies.png', (req, res) => {
+    try {
+      const primaryColor = safeHexQuery(req.query.primary, '#f5b727');
+      const secondaryColor = safeHexQuery(req.query.secondary, '#38bdf8');
+      const page = Math.max(1, Math.min(3, Number(req.query.page || 1) || 1));
+      const sampleTrophies: TrophyCabinetEntry[] = [
+        { type: 'monthly_champion', count: 3, dates: ['2026-12', '2026-11', '2026-10'] },
+        { type: 'monthly_hattrick', count: 1, dates: ['2026-12'] },
+        { type: 'group_record', count: 1, dates: ['2026-11'] },
+        { type: 'weekly_champion', count: 5, dates: ['2026-W52'] },
+        { type: 'weekly_iron', count: 2, dates: ['2026-W51'] },
+        { type: 'weekly_comeback', count: 1, dates: ['2026-W48'] },
+        { type: 'daily_star', count: 12, dates: ['2026-12-27'] },
+        { type: 'night_owl', count: 4, dates: ['2026-12-26'] },
+        { type: 'streak_7', count: 1, dates: ['2026-10-08'] },
+        { type: 'streak_30', count: 1, dates: ['2026-11-15'] },
+        { type: 'streak_100', count: 0, dates: [], progress: 44 },
+        { type: 'msgs_1000', count: 1, dates: ['2026-09-20'] },
+        { type: 'msgs_5000', count: 0, dates: [], progress: 73 },
+        { type: 'msgs_10000', count: 0, dates: [], progress: 38 },
+      ];
+      const loadedFonts = getLoadedFontFiles();
+      const pngBuffer = renderTrophyCabinetPng(
+        {
+          userName: 'أحمد القائد',
+          username: 'ahmed_dev',
+          groupName: 'مجتمع المطورين',
+          primaryColor,
+          secondaryColor,
+          page,
+          perPage: 4,
+          trophies: sampleTrophies,
+        },
+        {
+          fontFiles: loadedFonts.length > 0 ? loadedFonts : undefined,
+          defaultFontFamily: hasCairoFont ? 'Cairo' : undefined,
+        }
+      );
+      res.setHeader('Content-Type', 'image/png');
+      res.setHeader('Content-Length', pngBuffer.length);
+      res.setHeader('Cache-Control', 'public, max-age=180');
+      res.end(pngBuffer);
+    } catch (error) {
+      console.error('Error rendering preview trophies:', error);
+      res.status(500).send('Failed to render trophies preview');
+    }
+  });
+
+  // صورة بوستر أي كأس أو ميدالية منفردة 1:1 (1080×1080)
+  app.get('/api/preview/trophy/:type.png', (req, res) => {
+    try {
+      const tType = String(req.params.type || 'monthly_champion').trim();
+      const locked = String(req.query.locked || '') === '1';
+      const hasMeta = Boolean(req.query.winner);
+      const cacheKey = `${tType}:${locked ? '1' : '0'}`;
+
+      if (!hasMeta) {
+        const cached = singleTrophyPosterCache.get(cacheKey);
+        if (cached) {
+          res.setHeader('Content-Type', 'image/png');
+          res.setHeader('Content-Length', cached.length);
+          res.setHeader('Cache-Control', 'public, max-age=86400');
+          return res.end(cached);
+        }
+      }
+
+      const loadedFonts = getLoadedFontFiles();
+      const pngBuffer = renderSingleTrophyPng(
+        tType,
+        {
+          fontFiles: loadedFonts.length > 0 ? loadedFonts : undefined,
+          defaultFontFamily: hasCairoFont ? 'Cairo' : undefined,
+        },
+        locked,
+        hasMeta
+          ? {
+              userName: String(req.query.winner),
+              groupName: req.query.group ? String(req.query.group) : 'مجتمع المطورين',
+              periodKey: req.query.period ? String(req.query.period) : '2026-12',
+              extra: req.query.extra ? String(req.query.extra) : undefined,
+            }
+          : undefined
+      );
+
+      if (!hasMeta && singleTrophyPosterCache.size < 40) {
+        singleTrophyPosterCache.set(cacheKey, pngBuffer);
+      }
+
+      res.setHeader('Content-Type', 'image/png');
+      res.setHeader('Content-Length', pngBuffer.length);
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.end(pngBuffer);
+    } catch (error) {
+      console.error('Error rendering single trophy:', error);
+      res.status(500).send('Failed to render single trophy');
+    }
+  });
+
+  // صفحة معرض صور البطولات الواقعية 3D (صالة المعرض السينمائية + 14 بوستر 1:1)
+  app.get('/trophies-gallery', (req, res) => {
+    const lockedMode = String(req.query.locked || '') === '1';
+    const shelfPage = Math.max(1, Math.min(3, Number(req.query.page || 1) || 1));
+    const primary = safeHexQuery(req.query.primary, '#f5b727');
+    const secondary = safeHexQuery(req.query.secondary, '#38bdf8');
+    const cardsHtml = TROPHY_DEFINITIONS.map(
+      (def) => `
+      <article class="card">
+        <div class="card-head">
+          <h2>${escapeXml(def.name)}</h2>
+          <span class="badge" style="color:${def.accentLight};border-color:${def.accent}66;background:${def.accent}22">${escapeXml(def.tierLabel)}</span>
+        </div>
+        <a class="img-wrap" href="/api/preview/trophy/${encodeURIComponent(def.type)}.png${lockedMode ? '?locked=1' : ''}" target="_blank" rel="noopener">
+          <img loading="lazy" src="/api/preview/trophy/${encodeURIComponent(def.type)}.png${lockedMode ? '?locked=1' : ''}" alt="${escapeXml(def.name)}" />
+        </a>
+        <div class="card-foot">
+          <p>${escapeXml(def.howToEarn)}</p>
+        </div>
+      </article>`
+    ).join('');
+
+    const htmlPage = `<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>معرض الكؤوس والبطولات الواقعي — Activity Tracker</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@500;700;900&display=swap" rel="stylesheet" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Cairo', system-ui, sans-serif;
+      background: #04060c;
+      color: #f8fafc;
+      min-height: 100vh;
+      padding: 28px 18px 60px;
+    }
+    .wrap { max-width: 1380px; margin: 0 auto; }
+    header {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px;
+      background: rgba(11, 15, 26, 0.92);
+      border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 20px; padding: 20px 24px; margin-bottom: 22px;
+    }
+    header h1 { font-size: 24px; font-weight: 900; display: flex; align-items: center; gap: 10px; }
+    header p { font-size: 14px; color: #94a3b8; margin-top: 3px; }
+    .actions { display: flex; flex-wrap: wrap; gap: 10px; }
+    .btn {
+      text-decoration: none; color: #f8fafc; font-size: 13px; font-weight: 800;
+      display: inline-flex; align-items: center; gap: 7px;
+      background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.14);
+      border-radius: 12px; padding: 9px 15px;
+    }
+    .btn.active { background: ${primary}; color: #090d16; border-color: ${primary}; }
+    .hero-head {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+      margin-bottom: 14px;
+    }
+    .hero-box {
+      background: rgba(9, 13, 22, 0.9);
+      border: 1px solid rgba(245,183,39,0.28);
+      border-radius: 22px; padding: 14px; margin-bottom: 30px;
+    }
+    .hero-box img { width: 100%; height: auto; border-radius: 14px; display: block; }
+    .section-title { font-size: 20px; font-weight: 900; display: flex; align-items: center; gap: 9px; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
+      gap: 18px;
+      margin-top: 14px;
+    }
+    .card {
+      background: rgba(11, 15, 26, 0.9);
+      border: 1px solid rgba(255,255,255,0.09);
+      border-radius: 18px; overflow: hidden; display: flex; flex-direction: column;
+    }
+    .card-head {
+      padding: 12px 14px; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      border-bottom: 1px solid rgba(255,255,255,0.07);
+    }
+    .card-head h2 { font-size: 15px; font-weight: 900; }
+    .badge { font-size: 11px; font-weight: 800; border: 1px solid; border-radius: 7px; padding: 2px 8px; }
+    .img-wrap { display: block; padding: 10px; background: #020307; }
+    .img-wrap img { width: 100%; aspect-ratio: 1 / 1; object-fit: cover; border-radius: 10px; display: block; }
+    .card-foot { padding: 10px 14px; border-top: 1px solid rgba(255,255,255,0.06); margin-top: auto; }
+    .card-foot p { font-size: 12px; color: #94a3b8; line-height: 1.5; }
+    footer { text-align: center; margin-top: 40px; color: rgba(255,255,255,0.45); font-size: 13px; font-weight: 700; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="${primary}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>
+          صالة معرض البطولات السينمائية (${TROPHY_DEFINITIONS.length} تصميماً ثلاثي الأبعاد)
+        </h1>
+        <p>صور واقعية 1:1 معروضة على رفّ رخامي بإضاءة سبوت لايت علوية وبوستر تتويج مستقل لكل بطولة</p>
+      </div>
+      <div class="actions">
+        <a class="btn ${!lockedMode ? 'active' : ''}" href="/trophies-gallery?page=${shelfPage}">الألقاب المكتسبة</a>
+        <a class="btn ${lockedMode ? 'active' : ''}" href="/trophies-gallery?locked=1&page=${shelfPage}">الألقاب المغلقة</a>
+        <a class="btn" href="/themes-gallery">معرض الثيمات</a>
+      </div>
+    </header>
+
+    <div class="hero-head">
+      <div class="section-title">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="${primary}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 10h18"/><path d="M10 21V10"/></svg>
+        رف المعرض السينمائي (كما يظهر في أمر بطولاتي — 4 كؤوس كبيرة بكل صفحة)
+      </div>
+      <div class="actions">
+        <a class="btn ${shelfPage === 1 ? 'active' : ''}" href="/trophies-gallery?page=1${lockedMode ? '&locked=1' : ''}">الرف 1</a>
+        <a class="btn ${shelfPage === 2 ? 'active' : ''}" href="/trophies-gallery?page=2${lockedMode ? '&locked=1' : ''}">الرف 2</a>
+        <a class="btn ${shelfPage === 3 ? 'active' : ''}" href="/trophies-gallery?page=3${lockedMode ? '&locked=1' : ''}">الرف 3</a>
+      </div>
+    </div>
+    <div class="hero-box">
+      <a href="/api/preview/trophies.png?page=${shelfPage}&primary=${encodeURIComponent(primary)}&secondary=${encodeURIComponent(secondary)}" target="_blank" rel="noopener">
+        <img src="/api/preview/trophies.png?page=${shelfPage}&primary=${encodeURIComponent(primary)}&secondary=${encodeURIComponent(secondary)}" alt="رف المعرض السينمائي" />
+      </a>
+    </div>
+
+    <div class="section-title">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="${secondary}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="6"/><path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"/></svg>
+      جميع بوسترات البطولات الفردية 1:1 (${lockedMode ? 'نسخة مغلقة' : 'نسخة تتويج واقعية'})
+    </div>
+    <section class="grid">${cardsHtml}</section>
+
+    <footer>Activity Tracker Bot  •  Cinema Trophy Showcase</footer>
+  </div>
+</body>
+</html>`;
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.send(htmlPage);
   });
 
   // رابط تحميل مجلد themes/ كاملاً بصيغة ZIP (يشمل جميع الثيمات والصور المحسّنة)
