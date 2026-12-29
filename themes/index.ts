@@ -1,5 +1,5 @@
 import { Resvg } from '@resvg/resvg-js';
-import sharp from 'sharp';
+import sharp, { type OverlayOptions } from 'sharp';
 import type { CardTheme, FontConfig, ThemeMetadata, UserCardRenderParams } from './types.ts';
 import { escapeXml } from './helpers.ts';
 import { cyberHudTheme } from './theme1_cyber.ts';
@@ -300,7 +300,7 @@ export async function renderThemesCatalogPng(
 
   const basePng = renderSvgToPng(catalogBgSvg, canvasW, fontConfig);
 
-  const composites: sharp.OverlayOptions[] = [];
+  const composites: OverlayOptions[] = [];
   for (let idx = 0; idx < thumbnails.length; idx++) {
     const { drawW, drawH, png } = thumbnails[idx];
     const col = idx % cols;

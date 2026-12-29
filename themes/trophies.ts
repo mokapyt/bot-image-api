@@ -241,6 +241,8 @@ function getTrophyImageDataUri(type: string): string | null {
   const candidates = [
     path.join(process.cwd(), 'assets', 'trophies', `${type}.jpg`),
     path.join(process.cwd(), 'assets', 'trophies', `${type}.png`),
+    path.join(process.cwd(), 'themes', 'assets', 'trophies', `${type}.jpg`),
+    path.join(process.cwd(), 'themes', 'assets', 'trophies', `${type}.png`),
     path.join(process.cwd(), 'public', 'assets', 'trophies', `${type}.jpg`),
     path.join(process.cwd(), 'dist', 'assets', 'trophies', `${type}.jpg`),
   ];
