@@ -1226,9 +1226,10 @@ export function renderPodiumCardPng(params: PodiumRenderParams): Buffer {
 // ==============================================================================
 // ==================== خادم الويب وخدمة الـ Microservice (Express Server) ========
 // ==============================================================================
-async function startServer() {
-  const app = express();
-  const PORT = process.env.PORT ? parseInt(process.env.PORT) : 3000;
+const app = express();
+const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
+
+function registerRoutes() {
 
   // تمكين CORS لطلبات البوت الخارجية
   app.use((req, res, next) => {
@@ -2162,17 +2163,23 @@ async function startServer() {
     });
   });
 
-  // دعم واجهة الويب (Vite Middleware في التطوير، وملفات ثابتة في الإنتاج)
-  if (process.env.NODE_ENV !== 'production') {
+}
+
+registerRoutes();
+
+async function startServer() {
+  // دعم واجهة الويب (Vite Middleware في التطوير المحلي فقط)
+  if (process.env.NODE_ENV !== 'production' && !process.env.VERCEL) {
     try {
-      const { createServer: createViteServer } = await import('vite');
+      const vitePkg = 'vite';
+      const { createServer: createViteServer } = await import(vitePkg);
       const vite = await createViteServer({
         server: { middlewareMode: true, host: '0.0.0.0', port: PORT },
         appType: 'spa',
       });
       app.use(vite.middlewares);
     } catch {
-      // بيئة تشغيل لا تحتوي على vite (مثل مستودع API على Render)
+      // بيئة تشغيل لا تحتوي على vite (مثل مستودع API على Render أو Back4App أو Vercel)
     }
   } else {
     const distPath = path.join(process.cwd(), 'dist');
@@ -2189,4 +2196,8 @@ async function startServer() {
   });
 }
 
-startServer();
+if (!process.env.VERCEL) {
+  startServer();
+}
+
+export default app;

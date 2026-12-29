@@ -14,5 +14,10 @@
     "@resvg/resvg-js": "^2.6.2",
     "express": "^5.2.1",
     "sharp": "^0.35.4"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.0",
+    "@types/node": "^22.0.0",
+    "typescript": "^5.8.0"
   }
 }
